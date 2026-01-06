@@ -180,4 +180,30 @@ public class ReservationController {
                     .body(Map.of("error", e.getMessage()));
         }
     }
+
+    @DeleteMapping("/{reservationId}")
+    public ResponseEntity<?> cancelReservation(@PathVariable String reservationId) {
+        log.info("DELETE /api/reservation/{}", reservationId);
+
+        try {
+            UUID id = UUID.fromString(reservationId);
+            Map<String, Object> result = reservationService.cancelReservation(id);
+
+            if ((Boolean) result.get("success")) {
+                log.info("✅ Réservation {} annulée", reservationId);
+                return ResponseEntity.ok(result);
+            } else {
+                log.warn("⚠️ Annulation refusée: {}", result.get("error"));
+                return ResponseEntity.badRequest().body(result);
+            }
+        } catch (IllegalArgumentException e) {
+            log.error("❌ ID invalide: {}", reservationId);
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "error", "ID de réservation invalide"));
+        } catch (Exception e) {
+            log.error("❌ Erreur lors de l'annulation: {}", e.getMessage());
+            return ResponseEntity.internalServerError()
+                    .body(Map.of("success", false, "error", e.getMessage()));
+        }
+    }
 }
