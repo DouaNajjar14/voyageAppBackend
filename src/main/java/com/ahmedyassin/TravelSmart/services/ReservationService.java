@@ -156,39 +156,6 @@ public class ReservationService {
             log.warn("⚠️ priceBreakdown est NULL ou vide");
         }
 
-        // Parser les dates si disponibles
-        if (checkInDate != null && !checkInDate.isEmpty()) {
-            try {
-                // Essayer d'abord le format yyyy-MM-dd
-                reservation.setStartDate(LocalDate.parse(checkInDate));
-            } catch (Exception e1) {
-                try {
-                    // Essayer le format dd/MM/yyyy
-                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-                    reservation.setStartDate(LocalDate.parse(checkInDate, formatter));
-                    log.info("✅ checkInDate parsé avec format dd/MM/yyyy: {}", checkInDate);
-                } catch (Exception e2) {
-                    log.warn("Impossible de parser checkInDate: {}", checkInDate);
-                }
-            }
-        }
-
-        if (checkOutDate != null && !checkOutDate.isEmpty()) {
-            try {
-                // Essayer d'abord le format yyyy-MM-dd
-                reservation.setEndDate(LocalDate.parse(checkOutDate));
-            } catch (Exception e1) {
-                try {
-                    // Essayer le format dd/MM/yyyy
-                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-                    reservation.setEndDate(LocalDate.parse(checkOutDate, formatter));
-                    log.info("✅ checkOutDate parsé avec format dd/MM/yyyy: {}", checkOutDate);
-                } catch (Exception e2) {
-                    log.warn("Impossible de parser checkOutDate: {}", checkOutDate);
-                }
-            }
-        }
-
         // Récupérer le nom de l'offre selon le type
         String offerName = "";
         try {
@@ -203,18 +170,158 @@ public class ReservationService {
                         Optional<Room> room = roomRepository.findByHotelIdAndRoomType(offerId, roomType);
                         room.ifPresent(r -> reservation.setRoomId(r.getId()));
                     }
+
+                    // Parser les dates pour les hôtels
+                    if (checkInDate != null && !checkInDate.isEmpty()) {
+                        try {
+                            LocalDate date = LocalDate.parse(checkInDate);
+                            reservation.setCheckIn(date.atTime(12, 0));
+                            reservation.setStartDate(date.atTime(12, 0));
+                        } catch (Exception e1) {
+                            try {
+                                DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+                                LocalDate date = LocalDate.parse(checkInDate, formatter);
+                                reservation.setCheckIn(date.atTime(12, 0));
+                                reservation.setStartDate(date.atTime(12, 0));
+                                log.info("✅ checkInDate parsé avec format dd/MM/yyyy: {}", checkInDate);
+                            } catch (Exception e2) {
+                                log.warn("Impossible de parser checkInDate: {}", checkInDate);
+                            }
+                        }
+                    }
+
+                    if (checkOutDate != null && !checkOutDate.isEmpty()) {
+                        try {
+                            LocalDate date = LocalDate.parse(checkOutDate);
+                            reservation.setCheckOut(date.atTime(12, 0));
+                            reservation.setEndDate(date.atTime(12, 0));
+                        } catch (Exception e1) {
+                            try {
+                                DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+                                LocalDate date = LocalDate.parse(checkOutDate, formatter);
+                                reservation.setCheckOut(date.atTime(12, 0));
+                                reservation.setEndDate(date.atTime(12, 0));
+                                log.info("✅ checkOutDate parsé avec format dd/MM/yyyy: {}", checkOutDate);
+                            } catch (Exception e2) {
+                                log.warn("Impossible de parser checkOutDate: {}", checkOutDate);
+                            }
+                        }
+                    }
                     break;
 
                 case "flight":
                     Flight flight = flightRepository.findById(offerId)
                             .orElseThrow(() -> new RuntimeException("Vol non trouvé"));
                     offerName = flight.getAirline() + " - " + flight.getOrigin() + " → " + flight.getDestination();
+
+                    // Combiner la date choisie par l'utilisateur avec les heures du vol
+                    if (checkInDate != null && !checkInDate.isEmpty() && flight.getDepartureTime() != null) {
+                        try {
+                            // Parser la date choisie par l'utilisateur
+                            LocalDate userDate = null;
+                            try {
+                                userDate = LocalDate.parse(checkInDate);
+                            } catch (Exception e1) {
+                                try {
+                                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+                                    userDate = LocalDate.parse(checkInDate, formatter);
+                                } catch (Exception e2) {
+                                    log.warn("Impossible de parser la date de départ: {}", checkInDate);
+                                }
+                            }
+
+                            if (userDate != null) {
+                                // Extraire les heures du vol depuis la BD
+                                java.time.LocalTime departureTimeOnly = flight.getDepartureTime().toLocalTime();
+                                java.time.LocalTime arrivalTimeOnly = flight.getArrivalTime().toLocalTime();
+
+                                // Combiner la date choisie avec les heures du vol
+                                LocalDateTime userDepartureDateTime = LocalDateTime.of(userDate, departureTimeOnly);
+
+                                // Calculer la durée du vol
+                                long durationMinutes = java.time.Duration.between(
+                                        flight.getDepartureTime(),
+                                        flight.getArrivalTime()
+                                ).toMinutes();
+
+                                // Calculer l'heure d'arrivée en ajoutant la durée
+                                LocalDateTime userArrivalDateTime = userDepartureDateTime.plusMinutes(durationMinutes);
+
+                                reservation.setStartDate(userDepartureDateTime);
+                                reservation.setEndDate(userArrivalDateTime);
+
+                                log.info("✅ Vol avec date personnalisée:");
+                                log.info("   Date choisie: {}", checkInDate);
+                                log.info("   Heure de départ du vol: {}", departureTimeOnly);
+                                log.info("   Heure d'arrivée du vol: {}", arrivalTimeOnly);
+                                log.info("   Départ final: {}", userDepartureDateTime);
+                                log.info("   Arrivée finale: {}", userArrivalDateTime);
+                            } else {
+                                // Fallback: utiliser les dates du vol
+                                reservation.setStartDate(flight.getDepartureTime());
+                                reservation.setEndDate(flight.getArrivalTime());
+                                log.warn("⚠️ Utilisation des dates par défaut du vol");
+                            }
+                        } catch (Exception e) {
+                            log.error("❌ Erreur lors du calcul des dates: {}", e.getMessage());
+                            // Fallback: utiliser les dates du vol
+                            reservation.setStartDate(flight.getDepartureTime());
+                            reservation.setEndDate(flight.getArrivalTime());
+                        }
+                    } else {
+                        // Pas de date choisie: utiliser les dates du vol
+                        if (flight.getDepartureTime() != null) {
+                            reservation.setStartDate(flight.getDepartureTime());
+                            log.info("✅ Heure de départ du vol stockée: {}", flight.getDepartureTime());
+                        } else {
+                            log.error("❌ ERREUR: flight.getDepartureTime() est NULL pour le vol {}", offerId);
+                        }
+                        if (flight.getArrivalTime() != null) {
+                            reservation.setEndDate(flight.getArrivalTime());
+                            log.info("✅ Heure d'arrivée du vol stockée: {}", flight.getArrivalTime());
+                        } else {
+                            log.error("❌ ERREUR: flight.getArrivalTime() est NULL pour le vol {}", offerId);
+                        }
+                    }
                     break;
 
                 case "circuit":
                     Circuit circuit = circuitRepository.findById(offerId)
                             .orElseThrow(() -> new RuntimeException("Circuit non trouvé"));
                     offerName = circuit.getTitle();
+
+                    // Parser les dates pour les circuits
+                    if (checkInDate != null && !checkInDate.isEmpty()) {
+                        try {
+                            LocalDate date = LocalDate.parse(checkInDate);
+                            reservation.setStartDate(date.atTime(8, 0));
+                        } catch (Exception e1) {
+                            try {
+                                DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+                                LocalDate date = LocalDate.parse(checkInDate, formatter);
+                                reservation.setStartDate(date.atTime(8, 0));
+                                log.info("✅ checkInDate parsé avec format dd/MM/yyyy: {}", checkInDate);
+                            } catch (Exception e2) {
+                                log.warn("Impossible de parser checkInDate: {}", checkInDate);
+                            }
+                        }
+                    }
+
+                    if (checkOutDate != null && !checkOutDate.isEmpty()) {
+                        try {
+                            LocalDate date = LocalDate.parse(checkOutDate);
+                            reservation.setEndDate(date.atTime(18, 0));
+                        } catch (Exception e1) {
+                            try {
+                                DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+                                LocalDate date = LocalDate.parse(checkOutDate, formatter);
+                                reservation.setEndDate(date.atTime(18, 0));
+                                log.info("✅ checkOutDate parsé avec format dd/MM/yyyy: {}", checkOutDate);
+                            } catch (Exception e2) {
+                                log.warn("Impossible de parser checkOutDate: {}", checkOutDate);
+                            }
+                        }
+                    }
                     break;
 
                 default:
@@ -258,29 +365,42 @@ public class ReservationService {
             return result;
         }
 
-        // 2️⃣ Vérifier la date de départ
-        LocalDate startDate = reservation.getStartDate();
-        if (startDate == null) {
+        // 2️⃣ Vérifier la date/heure de départ
+        LocalDateTime startDateTime = reservation.getStartDate();
+        LocalDateTime checkInDateTime = reservation.getCheckIn();
+
+        if (startDateTime == null && checkInDateTime == null) {
             result.put("success", false);
             result.put("error", "Date de départ non définie");
             return result;
         }
 
-        LocalDate now = LocalDate.now();
-        if (!now.isBefore(startDate)) {
+        // Utiliser checkIn pour les hôtels, startDate pour les autres
+        LocalDateTime departureDateTime = ("hotel".equalsIgnoreCase(reservation.getOfferType()) && checkInDateTime != null)
+                ? checkInDateTime
+                : startDateTime;
+
+        if (departureDateTime == null) {
             result.put("success", false);
-            result.put("error", "Impossible d'annuler une réservation dont la date est dépassée");
+            result.put("error", "Date de départ non définie");
+            return result;
+        }
+
+        LocalDateTime nowDateTime = LocalDateTime.now();
+
+        // Vérifier que la date n'est pas dépassée
+        if (!nowDateTime.isBefore(departureDateTime)) {
+            result.put("success", false);
+            result.put("error", "Impossible d'annuler une réservation dont la date/heure est dépassée");
             return result;
         }
 
         // 3️⃣ Calculer le délai restant
-        long daysUntilStart = java.time.temporal.ChronoUnit.DAYS.between(now, startDate);
-        // Pour les heures, calculer jusqu'à 23h59 du jour de départ (fin de journée)
-        // Cela évite le problème où un vol "demain" a moins de 24h si on est l'après-midi
-        LocalDateTime endOfStartDate = startDate.atTime(23, 59, 59);
-        long hoursUntilStart = java.time.temporal.ChronoUnit.HOURS.between(LocalDateTime.now(), endOfStartDate);
+        long hoursUntilStart = java.time.temporal.ChronoUnit.HOURS.between(nowDateTime, departureDateTime);
+        long daysUntilStart = java.time.temporal.ChronoUnit.DAYS.between(nowDateTime.toLocalDate(), departureDateTime.toLocalDate());
 
-        log.info("Délai avant départ: {} jours ({} heures jusqu'à fin de journée)", daysUntilStart, hoursUntilStart);
+        log.info("{} - Délai avant départ: {} jours ({} heures jusqu'à {})",
+                reservation.getOfferType(), daysUntilStart, hoursUntilStart, departureDateTime);
 
         // 4️⃣ Appliquer la politique d'annulation
         String offerType = reservation.getOfferType().toLowerCase();

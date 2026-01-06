@@ -44,6 +44,8 @@ public class ReservationController {
 
                 if (r.getStartDate() != null) resMap.put("startDate", r.getStartDate().toString());
                 if (r.getEndDate() != null) resMap.put("endDate", r.getEndDate().toString());
+                if (r.getCheckIn() != null) resMap.put("checkIn", r.getCheckIn().toString());
+                if (r.getCheckOut() != null) resMap.put("checkOut", r.getCheckOut().toString());
                 if (r.getAdultsCount() != null) resMap.put("adultsCount", r.getAdultsCount());
                 if (r.getChildrenCount() != null) resMap.put("childrenCount", r.getChildrenCount());
                 if (r.getFormula() != null) resMap.put("formula", r.getFormula());
